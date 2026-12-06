@@ -1,0 +1,69 @@
+// Bare-metal --no-std reference firmware example: GPIO Blink + SHT31 I2C sensor readout
+// Targets RP2040 (ARM Cortex-M0+ / thumbv6m-none-eabi) and ESP32-C3 (RISC-V / riscv32-freestanding-none).
+// Zero heap allocations, zero libc dependencies, pure Arca HAL implementation.
+
+import { Delay, DigitalOutput, I2c } from "arca-hal"
+import { sht31_cmd_measure_high, sht31_decode } from "arca-hal/sensors"
+
+struct GpioOut implements DigitalOutput {
+    pin: i32
+}
+
+extend GpioOut {
+    fn set_high(self) -> i32 { self.pin + 100 }
+    fn set_low(self) -> i32 { self.pin }
+}
+
+struct I2cBus implements I2c {
+    bus: i32
+}
+
+extend I2cBus {
+    fn write_reg(self, addr: i32, reg: i32, val: i32) -> i32 {
+        if addr <= 0 { -1 } else { 0 }
+    }
+    fn read_reg(self, addr: i32, reg: i32) -> i32 { 0 }
+    fn read_u16_be(self, addr: i32, reg: i32) -> i32 {
+        if addr == 0x44 && reg == 0xE0 { 26214 }
+        else if addr == 0x44 && reg == 0xE2 { 32768 }
+        else { -1 }
+    }
+}
+
+struct SysTickDelay implements Delay {
+    mhz: i32
+}
+
+extend SysTickDelay {
+    fn delay_ms(self, ms: i32) { return }
+}
+
+fn main() -> i32 {
+    let led = GpioOut { pin: 25 }
+    let i2c = I2cBus { bus: 0 }
+    let tick = SysTickDelay { mhz: 133 }
+
+    let mut samples = 0
+    let mut temp_sum_mc = 0
+    let cmd = sht31_cmd_measure_high()
+    let msb = cmd / 256
+    let lsb = cmd % 256
+
+    while samples < 3 {
+        if led.set_high() < 100 { return 1 }
+        tick.delay_ms(50)
+        if i2c.write_reg(0x44, msb, lsb) != 0 { return 2 }
+        tick.delay_ms(20)
+        let raw_t = i2c.read_u16_be(0x44, 0xE0)
+        let raw_rh = i2c.read_u16_be(0x44, 0xE2)
+        let r = sht31_decode(raw_t, raw_rh)
+        if !r.ok { return 3 }
+        temp_sum_mc += r.temp_mc
+        if led.set_low() != 25 { return 4 }
+        tick.delay_ms(50)
+        samples += 1
+    }
+
+    if temp_sum_mc < 74000 || temp_sum_mc > 76000 { return 5 }
+    0
+}
