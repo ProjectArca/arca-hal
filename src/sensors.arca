@@ -1,0 +1,41 @@
+// Portable bare-metal SHT31 & BME280 sensor drivers for --no-std (zero heap, zero float).
+
+export struct Sht31Reading {
+  temp_mc: i64,
+  rh_mpct: i64,
+  ok: bool
+}
+
+// Returns SHT31 single-shot high-repeatability measurement command (0x2400).
+export fn sht31_cmd_measure_high() -> i32 { 0x2400 }
+
+// Converts raw 16-bit SHT31 temperature to milli-Celsius (zero float).
+export fn sht31_decode_temp_mc(raw_t: i64) -> i64 {
+  -45000 + ((175000 * raw_t) / 65535)
+}
+
+// Converts raw 16-bit SHT31 humidity to milli-percent RH (zero float).
+export fn sht31_decode_rh_mpct(raw_rh: i64) -> i64 {
+  (100000 * raw_rh) / 65535
+}
+
+export fn sht31_decode(raw_t: i64, raw_rh: i64) -> Sht31Reading {
+  if raw_t < 0 || raw_rh < 0 {
+    return Sht31Reading { temp_mc: 0, rh_mpct: 0, ok: false }
+  }
+  Sht31Reading {
+    temp_mc: sht31_decode_temp_mc(raw_t),
+    rh_mpct: sht31_decode_rh_mpct(raw_rh),
+    ok: true
+  }
+}
+
+export fn bme280_reg_chip_id() -> i32 { 0xD0 }
+export fn bme280_reg_ctrl_meas() -> i32 { 0xF4 }
+export fn bme280_verify_chip_id(id: i32) -> bool { id == 0x60 }
+
+// Decodes 20-bit raw ADC temperature from BME280 registers 0xFA..0xFC.
+export fn bme280_decode_adc20(msb_u16: i64, xlsb: i64) -> i64 {
+  let nib = (xlsb / 16) % 16
+  msb_u16 * 16 + nib
+}

@@ -1,0 +1,29 @@
+// arca-hal: Bare-metal --no-std Hardware Abstraction Layer interfaces.
+
+export interface DigitalOutput {
+  fn set_high(self) -> i32
+  fn set_low(self) -> i32
+}
+
+export interface DigitalInput {
+  fn is_high(self) -> bool
+}
+
+export interface I2c {
+  fn write_reg(self, addr: i32, reg: i32, val: i32) -> i32
+  fn read_reg(self, addr: i32, reg: i32) -> i32
+  fn read_u16_be(self, addr: i32, reg: i32) -> i32
+}
+
+export interface Spi {
+  fn transfer_byte(self, tx: i32) -> i32
+}
+
+export interface Uart {
+  fn write_byte(self, b: i32) -> i32
+  fn read_byte(self) -> i32
+}
+
+export interface Delay {
+  fn delay_ms(self, ms: i32)
+}

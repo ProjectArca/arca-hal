@@ -1,0 +1,4 @@
+build/
+*.o
+arca.lock
+.DS_Store

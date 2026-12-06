@@ -1,0 +1,82 @@
+// Bare-metal --no-std application implementing all arca-hal interfaces (0 heap, 0 libc).
+
+import { Delay, DigitalInput, DigitalOutput, I2c, Spi, Uart } from "arca-hal"
+import {
+  bme280_decode_adc20, bme280_reg_chip_id, bme280_reg_ctrl_meas,
+  bme280_verify_chip_id, sht31_decode
+} from "arca-hal/sensors"
+
+struct SimPin implements DigitalOutput { id: i32 }
+extend SimPin {
+  fn set_high(self) -> i32 { self.id + 1 }
+  fn set_low(self) -> i32 { 0 }
+}
+
+struct SimBtn implements DigitalInput { level: i32 }
+extend SimBtn {
+  fn is_high(self) -> bool { self.level != 0 }
+}
+
+struct SimI2c implements I2c { bus_id: i32 }
+extend SimI2c {
+  fn write_reg(self, addr: i32, reg: i32, val: i32) -> i32 {
+    if addr <= 0 { -1 } else { 0 }
+  }
+  fn read_reg(self, addr: i32, reg: i32) -> i32 {
+    if addr == 0x76 && reg == 0xD0 { 0x60 } else { -1 }
+  }
+  fn read_u16_be(self, addr: i32, reg: i32) -> i32 {
+    if addr == 0x44 && reg == 0xE0 { 26214 }
+    else if addr == 0x44 && reg == 0xE2 { 32768 }
+    else if addr == 0x76 && reg == 0xFA { 0x8000 }
+    else { -1 }
+  }
+}
+
+struct SimSpi implements Spi { cs: i32 }
+extend SimSpi {
+  fn transfer_byte(self, tx: i32) -> i32 { tx + 1 }
+}
+
+struct SimUart implements Uart { ch: i32 }
+extend SimUart {
+  fn write_byte(self, b: i32) -> i32 { 1 }
+  fn read_byte(self) -> i32 { self.ch }
+}
+
+struct SimDelay implements Delay { tick: i32 }
+extend SimDelay {
+  fn delay_ms(self, ms: i32) { return }
+}
+
+fn main() -> i32 {
+  let led = SimPin { id: 13 }
+  let btn = SimBtn { level: 1 }
+  let i2c = SimI2c { bus_id: 1 }
+  let spi = SimSpi { cs: 0 }
+  let uart = SimUart { ch: 0x41 }
+  let clk = SimDelay { tick: 0 }
+
+  if (led.set_high() + led.set_low()) != 14 { return 1 }
+  if !btn.is_high() { return 2 }
+  if spi.transfer_byte(0xAA) != 0xAB { return 3 }
+  if uart.read_byte() != 0x41 { return 4 }
+
+  // Drive SHT31 via I2c + Delay HAL + portable integer decoder
+  if i2c.write_reg(0x44, 0x24, 0x00) != 0 { return 5 }
+  clk.delay_ms(20)
+  let raw_t = i2c.read_u16_be(0x44, 0xE0)
+  let raw_rh = i2c.read_u16_be(0x44, 0xE2)
+  let s = sht31_decode(raw_t, raw_rh)
+  if !s.ok { return 6 }
+  if s.temp_mc < 24900 || s.temp_mc > 25100 { return 7 }
+  if s.rh_mpct < 49900 || s.rh_mpct > 50100 { return 8 }
+
+  // Drive BME280 via I2c HAL + portable ADC decoder
+  let chip_id = i2c.read_reg(0x76, bme280_reg_chip_id())
+  if !bme280_verify_chip_id(chip_id) { return 9 }
+  if i2c.write_reg(0x76, bme280_reg_ctrl_meas(), 0x27) != 0 { return 10 }
+  let raw_bme = i2c.read_u16_be(0x76, 0xFA)
+  if bme280_decode_adc20(raw_bme, 0x50) != 524293 { return 11 }
+  0
+}
